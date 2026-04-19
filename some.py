@@ -11,6 +11,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, scrolledtext
 import math
 import os
+import struct   # для упаковки чисел в байты
 
 # ------------------------------------------------------------
 # Вспомогательные математические функции
@@ -90,6 +91,8 @@ class RabinCrypto:
             raise ValueError("p и q должны быть различными")
         if self.p % 4 != 3 or self.q % 4 != 3:
             raise ValueError("p и q должны быть ≡ 3 mod 4")
+        '''if self.p <= 255 or self.q <= 255:
+            raise ValueError("p и q должны быть > 255 для однозначного дешифрования байтов")'''
         if not (0 <= self.b < self.n):
             raise ValueError(f"b должно быть в (0, n), где n={self.n}")
 
@@ -144,7 +147,7 @@ class RabinApp:
     def __init__(self, root):
         self.root = root
         self.root.title("Криптосистема Рабина - шифрование файлов")
-        self.root.geometry("800x650")
+        self.root.geometry("800x680")
         self.root.resizable(True, True)
 
         # Переменные
@@ -154,8 +157,9 @@ class RabinApp:
         self.b_var = tk.StringVar()
 
         # Результат последней операции
-        self.last_result_numbers = None   # для шифрования (список int)
-        self.last_result_bytes = None     # для дешифрования (bytes)
+        self.last_encrypted_numbers = None   # список int (для отображения)
+        self.last_encrypted_bytes = None     # bytes (шифротекст в бинарном виде)
+        self.last_decrypted_bytes = None     # bytes (расшифрованные данные)
 
         self.create_widgets()
 
@@ -164,10 +168,10 @@ class RabinApp:
         param_frame = ttk.LabelFrame(self.root, text="Параметры ключа (p, q, b)", padding=10)
         param_frame.pack(fill=tk.X, padx=10, pady=5)
 
-        ttk.Label(param_frame, text="p (простое, p ≡ 3 mod 4):").grid(row=0, column=0, sticky=tk.W, padx=5, pady=2)
+        ttk.Label(param_frame, text="p (простое, p ≡ 3 mod 4, >255):").grid(row=0, column=0, sticky=tk.W, padx=5, pady=2)
         ttk.Entry(param_frame, textvariable=self.p_var, width=15).grid(row=0, column=1, padx=5, pady=2)
 
-        ttk.Label(param_frame, text="q (простое, q ≡ 3 mod 4):").grid(row=1, column=0, sticky=tk.W, padx=5, pady=2)
+        ttk.Label(param_frame, text="q (простое, q ≡ 3 mod 4, >255):").grid(row=1, column=0, sticky=tk.W, padx=5, pady=2)
         ttk.Entry(param_frame, textvariable=self.q_var, width=15).grid(row=1, column=1, padx=5, pady=2)
 
         ttk.Label(param_frame, text="b (0 < b < p*q):").grid(row=2, column=0, sticky=tk.W, padx=5, pady=2)
@@ -194,6 +198,11 @@ class RabinApp:
 
         self.text_area = scrolledtext.ScrolledText(result_frame, wrap=tk.WORD, height=15)
         self.text_area.pack(fill=tk.BOTH, expand=True)
+
+        # Статусная строка
+        self.status_var = tk.StringVar(value="Готов")
+        status_bar = ttk.Label(self.root, textvariable=self.status_var, relief=tk.SUNKEN, anchor=tk.W)
+        status_bar.pack(side=tk.BOTTOM, fill=tk.X)
 
     def browse_input(self):
         filename = filedialog.askopenfilename(title="Выберите файл")
@@ -226,15 +235,22 @@ class RabinApp:
         try:
             with open(input_path, 'rb') as f:
                 plain_bytes = f.read()
+
             encrypted = [crypto.encrypt_byte(b) for b in plain_bytes]
-            self.last_result_numbers = encrypted
-            self.last_result_bytes = None
+
+            # Сохраняем числа для отображения
+            self.last_encrypted_numbers = encrypted
+            # Упаковываем каждое число в 4 байта (little-endian) для бинарного сохранения
+            self.last_encrypted_bytes = b''.join(struct.pack('<I', num) for num in encrypted)
+            self.last_decrypted_bytes = None
 
             # Отображаем числа в текстовом поле
             self.display_numbers(encrypted)
+            self.status_var.set(f"Зашифровано: {len(plain_bytes)} байт. Результат не сохранён (используйте 'Сохранить результат')")
             messagebox.showinfo("Успех", "Шифрование выполнено")
         except Exception as e:
             messagebox.showerror("Ошибка шифрования", str(e))
+            self.status_var.set("Ошибка шифрования")
 
     def decrypt_action(self):
         crypto = self.get_crypto_from_input()
@@ -249,25 +265,47 @@ class RabinApp:
             return
 
         try:
-            # Читаем зашифрованные числа из файла (текстовый, числа через пробел)
-            with open(input_path, 'r', encoding='utf-8') as f:
-                content = f.read().strip()
-                if not content:
-                    raise ValueError("Файл пуст")
-                encrypted = list(map(int, content.split()))
+            # Читаем файл как бинарный для определения формата
+            with open(input_path, 'rb') as f:
+                raw_data = f.read()
+
+            # Проверяем, является ли содержимое текстовым (цифры, пробелы, переводы строк)
+            is_text = all(32 <= b <= 126 or b in (9, 10, 13) for b in raw_data)
+            encrypted = []
+
+            if is_text:
+                try:
+                    content = raw_data.decode('utf-8').strip()
+                    if not content:
+                        raise ValueError("Файл пуст")
+                    encrypted = list(map(int, content.split()))
+                except (UnicodeDecodeError, ValueError):
+                    is_text = False
+
+            if not is_text:
+                # Бинарный формат: каждые 4 байта -> число (little-endian)
+                if len(raw_data) % 4 != 0:
+                    raise ValueError("Размер бинарного файла не кратен 4 (ожидались 4-байтовые числа)")
+                encrypted = []
+                for i in range(0, len(raw_data), 4):
+                    num = struct.unpack('<I', raw_data[i:i+4])[0]
+                    encrypted.append(num)
 
             decrypted = bytearray()
             for c in encrypted:
                 decrypted.append(crypto.decrypt_number(c))
 
-            self.last_result_bytes = bytes(decrypted)
-            self.last_result_numbers = None
+            self.last_decrypted_bytes = bytes(decrypted)
+            self.last_encrypted_numbers = None
+            self.last_encrypted_bytes = None
 
             # Отображаем расшифрованный результат
             self.display_bytes(decrypted)
+            self.status_var.set(f"Расшифровано: {len(decrypted)} байт. Результат не сохранён (используйте 'Сохранить результат')")
             messagebox.showinfo("Успех", "Дешифрование выполнено")
         except Exception as e:
             messagebox.showerror("Ошибка дешифрования", str(e))
+            self.status_var.set("Ошибка дешифрования")
 
     def display_numbers(self, numbers, limit=1000):
         """Отображает список чисел в текстовом поле."""
@@ -279,9 +317,8 @@ class RabinApp:
             self.text_area.insert(tk.END, f"\n... и ещё {len(numbers) - limit} чисел")
 
     def display_bytes(self, data: bytes, limit=2000):
-        """Отображает байты: если все печатные (коды 32-126, плюс \n \r \t), то как текст, иначе hex."""
+        """Отображает байты: если все печатные, то как текст, иначе hex."""
         self.text_area.delete(1.0, tk.END)
-        # Проверяем, является ли содержимое текстовым
         printable = True
         for b in data:
             if b not in (9, 10, 13) and (b < 32 or b > 126):
@@ -294,27 +331,33 @@ class RabinApp:
             except UnicodeDecodeError:
                 printable = False
         if not printable:
-            # Показываем шестнадцатеричный дамп
             hex_str = ' '.join(f'{b:02x}' for b in data[:limit])
             self.text_area.insert(tk.END, hex_str)
             if len(data) > limit:
                 self.text_area.insert(tk.END, f"\n... и ещё {len(data)-limit} байт")
 
     def save_result(self):
-        """Сохраняет текущий результат (числа или байты) в файл, выбранный пользователем."""
-        if self.last_result_numbers is None and self.last_result_bytes is None:
-            messagebox.showwarning("Нет результата", "Сначала выполните шифрование или дешифрование")
-            return
-
-        # Определяем тип результата и расширение по умолчанию
-        if self.last_result_numbers is not None:
+        """Сохраняет текущий результат в файл."""
+        # Определяем, что сохранять
+        if self.last_encrypted_bytes is not None:
+            data_to_save = self.last_encrypted_bytes
+            default_name = "encrypted.bin"
+            def_ext = ".bin"
+            filetypes = [("Бинарные файлы", "*.bin"), ("Все файлы", "*.*")]
+        elif self.last_decrypted_bytes is not None:
+            data_to_save = self.last_decrypted_bytes
+            default_name = "decrypted.bin"
+            def_ext = ".bin"
+            filetypes = [("Бинарные файлы", "*.bin"), ("Все файлы", "*.*")]
+        elif self.last_encrypted_numbers is not None:
+            # Обратная совместимость: если остались только числа – сохраняем как текст
+            data_to_save = ' '.join(str(x) for x in self.last_encrypted_numbers)
+            default_name = "encrypted.txt"
             def_ext = ".txt"
             filetypes = [("Текстовые файлы", "*.txt"), ("Все файлы", "*.*")]
-            default_name = "encrypted.txt"
         else:
-            def_ext = ".bin"
-            filetypes = [("Все файлы", "*.*")]
-            default_name = "decrypted.bin"
+            messagebox.showwarning("Нет результата", "Сначала выполните шифрование или дешифрование")
+            return
 
         filename = filedialog.asksaveasfilename(defaultextension=def_ext,
                                                 filetypes=filetypes,
@@ -323,15 +366,14 @@ class RabinApp:
             return
 
         try:
-            if self.last_result_numbers is not None:
-                with open(filename, 'w', encoding='utf-8') as f:
-                    f.write(' '.join(str(x) for x in self.last_result_numbers))
-            else:
-                with open(filename, 'wb') as f:
-                    f.write(self.last_result_bytes)
+            mode = 'wb' if isinstance(data_to_save, bytes) else 'w'
+            with open(filename, mode) as f:
+                f.write(data_to_save)
+            self.status_var.set(f"Результат сохранён в {filename}")
             messagebox.showinfo("Сохранение", "Файл успешно сохранён")
         except Exception as e:
             messagebox.showerror("Ошибка сохранения", str(e))
+            self.status_var.set("Ошибка сохранения")
 
 
 def main():
