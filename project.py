@@ -1,22 +1,11 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-
-"""
-Криптосистема Рабина с графическим интерфейсом (tkinter).
-Шифрование/дешифрование файлов побайтово.
-Результат выводится в текстовое поле. Сохранение результата – по отдельной кнопке.
-"""
-
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, scrolledtext
 import math
 import os
-import struct   # для упаковки чисел в байты
+import struct
 
-# ------------------------------------------------------------
+
 # Вспомогательные математические функции
-# ------------------------------------------------------------
-
 def fast_pow_mod(base: int, exp: int, mod: int) -> int:
     """Быстрое возведение в степень по модулю."""
     result = 1 % mod
@@ -70,10 +59,8 @@ def chinese_remainder_theorem(a1, m1, a2, m2):
     return x % (m1 * m2)
 
 
-# ------------------------------------------------------------
-# Класс криптосистемы Рабина
-# ------------------------------------------------------------
 
+# Класс криптосистемы Рабина
 class RabinCrypto:
     def __init__(self, p: int, q: int, b: int):
         self.p = p
@@ -91,8 +78,6 @@ class RabinCrypto:
             raise ValueError("p и q должны быть различными")
         if self.p % 4 != 3 or self.q % 4 != 3:
             raise ValueError("p и q должны быть ≡ 3 mod 4")
-        '''if self.p <= 255 or self.q <= 255:
-            raise ValueError("p и q должны быть > 255 для однозначного дешифрования байтов")'''
         if not (0 <= self.b < self.n):
             raise ValueError(f"b должно быть в (0, n), где n={self.n}")
 
@@ -133,38 +118,29 @@ class RabinCrypto:
         if len(candidates) == 1:
             return candidates[0]
         elif len(candidates) > 1:
-            # На практике при корректных p,q такого не должно быть
             return candidates[0]
         else:
             raise ValueError(f"Не удалось восстановить байт для шифротекста {c}")
 
 
-# ------------------------------------------------------------
 # GUI приложение
-# ------------------------------------------------------------
-
 class RabinApp:
     def __init__(self, root):
         self.root = root
         self.root.title("Криптосистема Рабина - шифрование файлов")
         self.root.geometry("800x680")
         self.root.resizable(True, True)
-
-        # Переменные
         self.input_file_path = tk.StringVar()
         self.p_var = tk.StringVar()
         self.q_var = tk.StringVar()
         self.b_var = tk.StringVar()
-
-        # Результат последней операции
-        self.last_encrypted_numbers = None   # список int (для отображения)
-        self.last_encrypted_bytes = None     # bytes (шифротекст в бинарном виде)
-        self.last_decrypted_bytes = None     # bytes (расшифрованные данные)
+        self.last_encrypted_numbers = None
+        self.last_encrypted_bytes = None
+        self.last_decrypted_bytes = None
 
         self.create_widgets()
 
     def create_widgets(self):
-        # Рамка параметров
         param_frame = ttk.LabelFrame(self.root, text="Параметры ключа (p, q, b)", padding=10)
         param_frame.pack(fill=tk.X, padx=10, pady=5)
 
@@ -177,7 +153,6 @@ class RabinApp:
         ttk.Label(param_frame, text="b (0 < b < p*q):").grid(row=2, column=0, sticky=tk.W, padx=5, pady=2)
         ttk.Entry(param_frame, textvariable=self.b_var, width=15).grid(row=2, column=1, padx=5, pady=2)
 
-        # Рамка выбора входного файла
         file_frame = ttk.LabelFrame(self.root, text="Входной файл", padding=10)
         file_frame.pack(fill=tk.X, padx=10, pady=5)
 
@@ -185,14 +160,12 @@ class RabinApp:
         ttk.Entry(file_frame, textvariable=self.input_file_path, width=60).grid(row=0, column=1, padx=5, pady=2)
         ttk.Button(file_frame, text="Обзор...", command=self.browse_input).grid(row=0, column=2, padx=5, pady=2)
 
-        # Кнопки действий
         action_frame = ttk.Frame(self.root)
         action_frame.pack(fill=tk.X, padx=10, pady=5)
         ttk.Button(action_frame, text="Зашифровать", command=self.encrypt_action).pack(side=tk.LEFT, padx=5)
         ttk.Button(action_frame, text="Расшифровать", command=self.decrypt_action).pack(side=tk.LEFT, padx=5)
         ttk.Button(action_frame, text="Сохранить результат", command=self.save_result).pack(side=tk.LEFT, padx=5)
 
-        # Область вывода результата
         result_frame = ttk.LabelFrame(self.root, text="Результат шифрования / дешифрования", padding=10)
         result_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
 
@@ -233,14 +206,10 @@ class RabinApp:
                 plain_bytes = f.read()
 
             encrypted = [crypto.encrypt_byte(b) for b in plain_bytes]
-
-            # Сохраняем числа для отображения
             self.last_encrypted_numbers = encrypted
             # Упаковываем каждое число в 4 байта (little-endian) для бинарного сохранения
             self.last_encrypted_bytes = b''.join(struct.pack('<I', num) for num in encrypted)
             self.last_decrypted_bytes = None
-
-            # Отображаем числа в текстовом поле
             self.display_numbers(encrypted)
             messagebox.showinfo("Успех", "Шифрование выполнено")
         except Exception as e:
@@ -259,14 +228,10 @@ class RabinApp:
             return
 
         try:
-            # Читаем файл как бинарный для определения формата
             with open(input_path, 'rb') as f:
                 raw_data = f.read()
-
-            # Проверяем, является ли содержимое текстовым (цифры, пробелы, переводы строк)
             is_text = all(32 <= b <= 126 or b in (9, 10, 13) for b in raw_data)
             encrypted = []
-
             if is_text:
                 try:
                     content = raw_data.decode('utf-8').strip()
@@ -277,7 +242,6 @@ class RabinApp:
                     is_text = False
 
             if not is_text:
-                # Бинарный формат: каждые 4 байта -> число (little-endian)
                 if len(raw_data) % 4 != 0:
                     raise ValueError("Размер бинарного файла не кратен 4 (ожидались 4-байтовые числа)")
                 encrypted = []
@@ -293,7 +257,6 @@ class RabinApp:
             self.last_encrypted_numbers = None
             self.last_encrypted_bytes = None
 
-            # Отображаем расшифрованный результат
             self.display_bytes(decrypted)
             messagebox.showinfo("Успех", "Дешифрование выполнено")
         except Exception as e:
@@ -309,9 +272,7 @@ class RabinApp:
             self.text_area.insert(tk.END, f"\n... и ещё {len(numbers) - limit} чисел")
 
     def display_bytes(self, data: bytes, limit=2000):
-        """Отображает байты: если все печатные, то как текст, иначе hex."""
         self.text_area.delete(1.0, tk.END)
-        # hex_str = ' '.join(f'{b:02x}' for b in data[:limit])
         hex_str = ' '.join(f'{b}' for b in data[:limit])
         self.text_area.insert(tk.END, hex_str)
         if len(data) > limit:
@@ -319,7 +280,6 @@ class RabinApp:
 
     def save_result(self):
         """Сохраняет текущий результат в файл."""
-        # Определяем, что сохранять
         if self.last_encrypted_bytes is not None:
             data_to_save = self.last_encrypted_bytes
             default_name = "encrypted.bin"
@@ -331,7 +291,6 @@ class RabinApp:
             def_ext = ".bin"
             filetypes = [("Бинарные файлы", "*.bin"), ("Все файлы", "*.*")]
         elif self.last_encrypted_numbers is not None:
-            # Обратная совместимость: если остались только числа – сохраняем как текст
             data_to_save = ' '.join(str(x) for x in self.last_encrypted_numbers)
             default_name = "encrypted.txt"
             def_ext = ".txt"
