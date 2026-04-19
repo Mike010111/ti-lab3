@@ -193,16 +193,12 @@ class RabinApp:
         ttk.Button(action_frame, text="Сохранить результат", command=self.save_result).pack(side=tk.LEFT, padx=5)
 
         # Область вывода результата
-        result_frame = ttk.LabelFrame(self.root, text="Результат (числа для шифрования / текст для дешифрования)", padding=10)
+        result_frame = ttk.LabelFrame(self.root, text="Результат шифрования / дешифрования", padding=10)
         result_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
 
         self.text_area = scrolledtext.ScrolledText(result_frame, wrap=tk.WORD, height=15)
         self.text_area.pack(fill=tk.BOTH, expand=True)
 
-        # Статусная строка
-        self.status_var = tk.StringVar(value="Готов")
-        status_bar = ttk.Label(self.root, textvariable=self.status_var, relief=tk.SUNKEN, anchor=tk.W)
-        status_bar.pack(side=tk.BOTTOM, fill=tk.X)
 
     def browse_input(self):
         filename = filedialog.askopenfilename(title="Выберите файл")
@@ -246,11 +242,9 @@ class RabinApp:
 
             # Отображаем числа в текстовом поле
             self.display_numbers(encrypted)
-            self.status_var.set(f"Зашифровано: {len(plain_bytes)} байт. Результат не сохранён (используйте 'Сохранить результат')")
             messagebox.showinfo("Успех", "Шифрование выполнено")
         except Exception as e:
             messagebox.showerror("Ошибка шифрования", str(e))
-            self.status_var.set("Ошибка шифрования")
 
     def decrypt_action(self):
         crypto = self.get_crypto_from_input()
@@ -301,11 +295,9 @@ class RabinApp:
 
             # Отображаем расшифрованный результат
             self.display_bytes(decrypted)
-            self.status_var.set(f"Расшифровано: {len(decrypted)} байт. Результат не сохранён (используйте 'Сохранить результат')")
             messagebox.showinfo("Успех", "Дешифрование выполнено")
         except Exception as e:
             messagebox.showerror("Ошибка дешифрования", str(e))
-            self.status_var.set("Ошибка дешифрования")
 
     def display_numbers(self, numbers, limit=1000):
         """Отображает список чисел в текстовом поле."""
@@ -319,22 +311,11 @@ class RabinApp:
     def display_bytes(self, data: bytes, limit=2000):
         """Отображает байты: если все печатные, то как текст, иначе hex."""
         self.text_area.delete(1.0, tk.END)
-        printable = True
-        for b in data:
-            if b not in (9, 10, 13) and (b < 32 or b > 126):
-                printable = False
-                break
-        if printable:
-            try:
-                text = data.decode('utf-8')
-                self.text_area.insert(tk.END, text)
-            except UnicodeDecodeError:
-                printable = False
-        if not printable:
-            hex_str = ' '.join(f'{b:02x}' for b in data[:limit])
-            self.text_area.insert(tk.END, hex_str)
-            if len(data) > limit:
-                self.text_area.insert(tk.END, f"\n... и ещё {len(data)-limit} байт")
+        # hex_str = ' '.join(f'{b:02x}' for b in data[:limit])
+        hex_str = ' '.join(f'{b}' for b in data[:limit])
+        self.text_area.insert(tk.END, hex_str)
+        if len(data) > limit:
+            self.text_area.insert(tk.END, f"\n... и ещё {len(data)-limit} байт")
 
     def save_result(self):
         """Сохраняет текущий результат в файл."""
@@ -369,11 +350,9 @@ class RabinApp:
             mode = 'wb' if isinstance(data_to_save, bytes) else 'w'
             with open(filename, mode) as f:
                 f.write(data_to_save)
-            self.status_var.set(f"Результат сохранён в {filename}")
             messagebox.showinfo("Сохранение", "Файл успешно сохранён")
         except Exception as e:
             messagebox.showerror("Ошибка сохранения", str(e))
-            self.status_var.set("Ошибка сохранения")
 
 
 def main():
